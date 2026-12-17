@@ -1,0 +1,2725 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Farmart Grocery API",
+    "version": "1.0.0-draft",
+    "summary": "Proposed backend contract for the Farmart Grocery storefront.",
+    "description": "**Implemented.** Every operation is served by Next.js Route Handlers (`app/api/v1/`) from a SQLite database and carries `x-implemented: true`. The storefront's pages use this API: client components call it over HTTP, and server components call the same query layer in-process. \"Try it out\" is disabled on this page.\n\nSessions: the cart, wishlist and recently viewed list belong to a guest session in the HttpOnly `farmart_session` cookie, created by the first write. Reads without a session return empty collections. There is no sign-in yet, so `GET /account` always answers 401, and `POST /signups` stores the address but sends no email.\n\nAdmin: `POST`/`PUT /products` need `Authorization: Bearer <FARMART_ADMIN_TOKEN>`; with no token configured on the server they always answer 401. The storefront's product form doesn't use the token: it saves through a Server Action that runs the same validation and writes, and that a production server refuses unless `FARMART_PUBLIC_FORM=1`.\n\n| Page | Endpoints |\n| --- | --- |\n| `/` home | `GET /home` (or `GET /store`, `GET /categories`, `GET /brands/featured`, `GET /shelves/{shelf}`), `POST /cart/items`, `POST /signups` |\n| `/products` list | `GET /products` (`q`, `category`, `brand`, `sale`, `sort`, `page`) |\n| `/products/{slug}` detail | `GET /products/{slug}`, `GET /products/{slug}/related`, `GET /products/{slug}/reviews`, `POST /cart/items`, `POST /recently-viewed` |\n| `/products/new` · `/products/{slug}/edit` | `POST /products`, `PUT /products/{slug}` (admin) |\n| `/cart` | `GET /cart`, `GET /cart/suggestions`, `PATCH`/`DELETE /cart/items/{slug}` |\n| `/wishlist` | `GET /wishlist`, `PUT`/`DELETE /wishlist/{slug}` |\n| `/recently-viewed` | `GET /recently-viewed` |\n| `/account` | `GET /account` |\n| Site header | `GET /cart` (badge count and subtotal), `GET /wishlist` (badge count) |\n\nConventions: prices are USD numbers with 2 decimals; categories and brands are matched by exact name, as the current `?category=` and `?brand=` URLs do; errors use RFC 9457 `application/problem+json`.\n\n### Errors\n\nEvery non-2xx response has the same `Problem` body. Branch on `code`; `errors` appears only on 422 and maps field → message.\n\n```json\n{\n  \"type\": \"https://farmart.example/problems/validation\",\n  \"code\": \"validation\",\n  \"title\": \"Please fix 1 field.\",\n  \"status\": 422,\n  \"requestId\": \"req_01JF3K8W2N\",\n  \"instance\": \"/api/v1/products\",\n  \"errors\": {\n    \"price\": \"Enter a price greater than $0.\"\n  }\n}\n```\n\n| code | status | when |\n| --- | --- | --- |\n| `bad-request` | 400 | Body isn't valid JSON, or a query parameter has the wrong type or an unknown value. |\n| `unauthorized` | 401 | No admin token / not signed in, or the token is invalid or expired. |\n| `forbidden` | 403 | Signed in, but the token lacks the staff role. |\n| `not-found` | 404 | Unknown product slug, shelf, or a product that isn't in the cart. |\n| `slug-conflict` | 409 | A product name would slugify to an existing slug or to `new`. |\n| `out-of-stock` | 409 | Requested quantity is more than the units left. |\n| `validation` | 422 | Well-formed request that breaks a field rule. `errors` maps field → message. |\n| `rate-limited` | 429 | Client exceeded the rate limit. Wait for `Retry-After` seconds. |\n| `internal` | 500 | Unexpected server error. Quote `requestId` to support. |\n\nEvery operation can also answer `500 internal` (listed as `default`), and every operation with a body can answer `400 bad-request`."
+  },
+  "servers": [
+    {
+      "url": "/api/v1",
+      "description": "Same origin as the storefront (`app/api/v1/`)"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Store",
+      "description": "Store promises, contact details and the home feed."
+    },
+    {
+      "name": "Catalog",
+      "description": "Products, categories, brands, reviews."
+    },
+    {
+      "name": "Cart",
+      "description": "The shopper's cart, kept per session."
+    },
+    {
+      "name": "Wishlist",
+      "description": "Saved products, kept per session."
+    },
+    {
+      "name": "Recently viewed",
+      "description": "Browsing history, kept per session."
+    },
+    {
+      "name": "Account",
+      "description": "Account and the first-order sign-up offer."
+    },
+    {
+      "name": "Admin",
+      "description": "Catalog management behind the product form."
+    }
+  ],
+  "paths": {
+    "/store": {
+      "get": {
+        "tags": [
+          "Store"
+        ],
+        "operationId": "getStore",
+        "x-implemented": true,
+        "summary": "Store details",
+        "description": "Phone and support hours (header, footer), delivery promise (hero, perks strip) and deal timing (`deal-note`).",
+        "responses": {
+          "200": {
+            "description": "Store details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreInfo"
+                },
+                "example": {
+                  "name": "Farmart Grocery",
+                  "phone": "(800) 332-6566",
+                  "supportHours": "24/7",
+                  "freeDeliveryThreshold": 50,
+                  "sameDayCutoff": "14:00",
+                  "perks": [
+                    {
+                      "icon": "🚚",
+                      "title": "Free delivery",
+                      "body": "On orders over $50, same day before 2pm."
+                    },
+                    {
+                      "icon": "🌿",
+                      "title": "Fresh guarantee",
+                      "body": "Not fresh? We refund or replace, no questions."
+                    },
+                    {
+                      "icon": "↺",
+                      "title": "Easy returns",
+                      "body": "Return unopened items within 7 days."
+                    },
+                    {
+                      "icon": "🔒",
+                      "title": "Secure payment",
+                      "body": "Cards, wallets and cash on delivery."
+                    }
+                  ],
+                  "deals": {
+                    "bestDealPercent": 18,
+                    "refreshesAt": "2026-12-11T00:00:00-05:00"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/home": {
+      "get": {
+        "tags": [
+          "Store"
+        ],
+        "operationId": "getHomeFeed",
+        "x-implemented": true,
+        "summary": "Everything the home page shows, in one call",
+        "description": "Saves the home page five round trips. Each part is also available on its own endpoint.",
+        "responses": {
+          "200": {
+            "description": "Home page content in page order.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeFeed"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/shelves/{shelf}": {
+      "get": {
+        "tags": [
+          "Store"
+        ],
+        "operationId": "getShelf",
+        "x-implemented": true,
+        "summary": "One merchandised home shelf",
+        "parameters": [
+          {
+            "name": "shelf",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "top-saver",
+                "best-sellers",
+                "new-this-week"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The shelf.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Shelf"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown shelf.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://farmart.example/problems/not-found",
+                  "code": "not-found",
+                  "title": "Shelf not found",
+                  "status": 404,
+                  "requestId": "req_01JF3K8W2N",
+                  "detail": "There is no shelf called `weekly-picks`."
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/categories": {
+      "get": {
+        "tags": [
+          "Catalog"
+        ],
+        "operationId": "listCategories",
+        "x-implemented": true,
+        "summary": "All categories",
+        "description": "Category tiles, the search scope select and shelf links. `productCount` lets the UI leave empty categories out of shelf links.",
+        "responses": {
+          "200": {
+            "description": "Categories in display order.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Category"
+                  }
+                },
+                "example": [
+                  {
+                    "name": "Fruits & Vegetables",
+                    "icon": "🍊",
+                    "productCount": 3
+                  },
+                  {
+                    "name": "Breads & Sweets",
+                    "icon": "🥖",
+                    "productCount": 1
+                  },
+                  {
+                    "name": "Frozen Seafoods",
+                    "icon": "🦀",
+                    "productCount": 0
+                  },
+                  {
+                    "name": "Raw Meats",
+                    "icon": "🥩",
+                    "productCount": 1
+                  },
+                  {
+                    "name": "Wine & Spirits",
+                    "icon": "🍷",
+                    "productCount": 1
+                  },
+                  {
+                    "name": "Coffee & Tea",
+                    "icon": "☕",
+                    "productCount": 0
+                  },
+                  {
+                    "name": "Milk & Dairy",
+                    "icon": "🥛",
+                    "productCount": 0
+                  },
+                  {
+                    "name": "Pet Foods",
+                    "icon": "🐾",
+                    "productCount": 0
+                  }
+                ]
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/brands/featured": {
+      "get": {
+        "tags": [
+          "Catalog"
+        ],
+        "operationId": "listFeaturedBrands",
+        "x-implemented": true,
+        "summary": "Featured brand offers",
+        "description": "Promo cards. Most featured brands sell nothing in the catalog, so each offer links to a category, or to a brand filter when `productBrand` is set.",
+        "responses": {
+          "200": {
+            "description": "Offers in display order.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BrandOffer"
+                  }
+                },
+                "example": [
+                  {
+                    "brand": "FOODPOUCH",
+                    "title": "New Snacks Release",
+                    "emoji": "🍿",
+                    "tile": "bg-indigo-100",
+                    "category": "Breads & Sweets",
+                    "productBrand": null
+                  },
+                  {
+                    "brand": "TEA JOY",
+                    "title": "Happy Tea 100% Organic. From $29.9",
+                    "emoji": "🍵",
+                    "tile": "bg-amber-50",
+                    "category": "Coffee & Tea",
+                    "productBrand": null
+                  },
+                  {
+                    "brand": "SODA BRAND",
+                    "title": "Soda Can Box 24 Pieces - 30% OFF",
+                    "emoji": "🥫",
+                    "tile": "bg-slate-200",
+                    "category": "Wine & Spirits",
+                    "productBrand": null
+                  },
+                  {
+                    "brand": "FARMART",
+                    "title": "Fresh Meat Sausage. BUY 2 GET 1!",
+                    "emoji": "🌭",
+                    "tile": "bg-emerald-100",
+                    "category": null,
+                    "productBrand": "Farmart"
+                  }
+                ]
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/products": {
+      "get": {
+        "tags": [
+          "Catalog"
+        ],
+        "operationId": "listProducts",
+        "x-implemented": true,
+        "summary": "Search, filter, sort and page products",
+        "description": "Backs `/products` (`ProductBrowser` calls it on every filter change). The query parameters match the page's URL presets, so a page URL maps straight onto an API call.\n\nFilters combine with AND; repeated `category` or `brand` values combine with OR. Facet counts power the filter sidebar and are *disjunctive*: each facet applies every filter except its own, so a count says how many results ticking that box would give.",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Case-insensitive match on product name or brand (`SearchBar`).",
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "example": "beef"
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "description": "Exact category name. Repeat to select several.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "Fruits & Vegetables",
+                  "Breads & Sweets",
+                  "Frozen Seafoods",
+                  "Raw Meats",
+                  "Wine & Spirits",
+                  "Coffee & Tea",
+                  "Milk & Dairy",
+                  "Pet Foods"
+                ]
+              }
+            },
+            "style": "form",
+            "explode": true
+          },
+          {
+            "name": "brand",
+            "in": "query",
+            "description": "Exact brand name. Repeat to select several.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "style": "form",
+            "explode": true,
+            "example": [
+              "Farmart"
+            ]
+          },
+          {
+            "name": "sale",
+            "in": "query",
+            "description": "`1` keeps only discounted products (`oldPrice` set).",
+            "schema": {
+              "type": "integer",
+              "enum": [
+                0,
+                1
+              ],
+              "default": 0
+            }
+          },
+          {
+            "name": "minPrice",
+            "in": "query",
+            "description": "Lowest price in dollars, inclusive (the sidebar's Price › Min).",
+            "schema": {
+              "type": "number",
+              "minimum": 0
+            },
+            "example": 5
+          },
+          {
+            "name": "maxPrice",
+            "in": "query",
+            "description": "Highest price in dollars, inclusive. Must not be below `minPrice`.",
+            "schema": {
+              "type": "number",
+              "minimum": 0
+            },
+            "example": 20
+          },
+          {
+            "name": "minRating",
+            "in": "query",
+            "description": "Lowest average rating (the sidebar's Rating radio: 4 or 5).",
+            "schema": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 5,
+              "default": 0
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "featured",
+                "price-asc",
+                "price-desc",
+                "rating",
+                "name"
+              ],
+              "default": "featured"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 48,
+              "default": 8
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of results. An empty `items` array is a normal result (the UI shows `empty-state`), and so is a `page` past the last one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter is malformed: an unknown `sort` or `category`, `page=0`, `sale=yes`, or `minPrice` above `maxPrice`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://farmart.example/problems/bad-request",
+                  "code": "bad-request",
+                  "title": "Malformed request",
+                  "status": 400,
+                  "requestId": "req_01JF3K8W2N",
+                  "detail": "`sort` must be one of: featured, price-asc, price-desc, rating, name."
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "operationId": "createProduct",
+        "x-implemented": true,
+        "summary": "Add a product",
+        "description": "Backs `/products/new` (the form saves through the `saveProduct` Server Action, which runs this operation's validation and write). Server rules are the form's own (`validateProductInput`), and the 422 `errors` keys are the form's field names.",
+        "security": [
+          {
+            "adminBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductInput"
+              },
+              "example": {
+                "name": "Honeycrisp Apples",
+                "brand": "Sunny Grove",
+                "category": "Fruits & Vegetables",
+                "price": 4.5,
+                "oldPrice": 5.5,
+                "unit": "1kg",
+                "stock": 60,
+                "emoji": "🍎",
+                "tile": "bg-red-50",
+                "description": "Crisp, sweet apples picked this week."
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created. `Location` points at the new product.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "/api/v1/products/honeycrisp-apples"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "Another product already has this name, so its slug would collide. Names must be unique, and must not slugify to `new`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://farmart.example/problems/slug-conflict",
+                  "code": "slug-conflict",
+                  "title": "Name already taken",
+                  "status": 409,
+                  "requestId": "req_01JF3K8W2N",
+                  "detail": "`Blood Oranges, 1kg Net` already exists (slug `blood-oranges-1kg-net`)."
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed. Messages match the form's.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                },
+                "example": {
+                  "type": "https://farmart.example/problems/validation",
+                  "code": "validation",
+                  "title": "Please fix 2 fields.",
+                  "status": 422,
+                  "requestId": "req_01JF3K8W2N",
+                  "errors": {
+                    "price": "Enter a price greater than $0.",
+                    "oldPrice": "Original price must be higher than the price."
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/products/{slug}": {
+      "parameters": [
+        {
+          "name": "slug",
+          "in": "path",
+          "required": true,
+          "description": "URL slug derived from the product name (`productSlug`). Names are unique, so slugs are too.",
+          "schema": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+          },
+          "example": "blood-oranges-1kg-net"
+        }
+      ],
+      "get": {
+        "tags": [
+          "Catalog"
+        ],
+        "operationId": "getProduct",
+        "x-implemented": true,
+        "summary": "One product, as the detail page shows it",
+        "responses": {
+          "200": {
+            "description": "The product.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductDetail"
+                },
+                "example": {
+                  "slug": "blood-oranges-1kg-net",
+                  "name": "Blood Oranges, 1kg Net",
+                  "brand": "Sunny Grove",
+                  "category": "Fruits & Vegetables",
+                  "emoji": "🍊",
+                  "tile": "bg-orange-50",
+                  "price": 12.35,
+                  "oldPrice": null,
+                  "discountPercent": null,
+                  "rating": 4,
+                  "reviewCount": 1,
+                  "unit": "1kg",
+                  "unitPrice": "$12.35 / kg",
+                  "stock": {
+                    "total": 63,
+                    "sold": 40,
+                    "left": 23,
+                    "low": false
+                  },
+                  "sku": "FM-BLOOD-1235",
+                  "description": "Blood Oranges, 1kg Net from Sunny Grove is picked and packed the same day it ships.",
+                  "storage": "Keep in a cool, dry place. Once opened, consume within 3 days."
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No product has this slug. The page answers with a real 404, as `proxy.ts` does today.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://farmart.example/problems/not-found",
+                  "code": "not-found",
+                  "title": "Product not found",
+                  "status": 404,
+                  "requestId": "req_01JF3K8W2N"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Admin"
+        ],
+        "operationId": "updateProduct",
+        "x-implemented": true,
+        "summary": "Edit a product",
+        "description": "Backs `/products/{slug}/edit` (through the `saveProduct` Server Action). Replaces every editable field; units already sold are kept, capped at the new stock. Renaming changes the slug; the response carries the new one.",
+        "security": [
+          {
+            "adminBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ProductNotFound"
+          },
+          "409": {
+            "description": "The new name collides with another product's slug.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://farmart.example/problems/slug-conflict",
+                  "code": "slug-conflict",
+                  "title": "Name already taken",
+                  "status": 409,
+                  "requestId": "req_01JF3K8W2N"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed. Messages match the form's.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                },
+                "example": {
+                  "type": "https://farmart.example/problems/validation",
+                  "code": "validation",
+                  "title": "Please fix 1 field.",
+                  "status": 422,
+                  "requestId": "req_01JF3K8W2N",
+                  "errors": {
+                    "name": "Enter a product name of at least 3 characters."
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/products/{slug}/related": {
+      "parameters": [
+        {
+          "name": "slug",
+          "in": "path",
+          "required": true,
+          "description": "URL slug derived from the product name (`productSlug`). Names are unique, so slugs are too.",
+          "schema": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+          },
+          "example": "blood-oranges-1kg-net"
+        }
+      ],
+      "get": {
+        "tags": [
+          "Catalog"
+        ],
+        "operationId": "listRelatedProducts",
+        "x-implemented": true,
+        "summary": "Related products",
+        "description": "Same category first, then the rest of the catalog, never the product itself (`relatedProducts`).",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12,
+              "default": 6
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Related products.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Product"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`limit` is not a whole number from 1 to 12.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://farmart.example/problems/bad-request",
+                  "code": "bad-request",
+                  "title": "Malformed request",
+                  "status": 400,
+                  "requestId": "req_01JF3K8W2N",
+                  "detail": "`limit` must be a whole number from 1 to 12."
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/ProductNotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/products/{slug}/reviews": {
+      "parameters": [
+        {
+          "name": "slug",
+          "in": "path",
+          "required": true,
+          "description": "URL slug derived from the product name (`productSlug`). Names are unique, so slugs are too.",
+          "schema": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+          },
+          "example": "blood-oranges-1kg-net"
+        }
+      ],
+      "get": {
+        "tags": [
+          "Catalog"
+        ],
+        "operationId": "listProductReviews",
+        "x-implemented": true,
+        "summary": "Rating summary and reviews",
+        "description": "Backs the Reviews tab. `count` is the number shown in the tab label.",
+        "responses": {
+          "200": {
+            "description": "Reviews, newest first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewList"
+                },
+                "example": {
+                  "average": 4,
+                  "count": 1,
+                  "items": [
+                    {
+                      "author": "Anna K.",
+                      "rating": 5,
+                      "text": "Exactly as described and arrived super fresh. Will order again.",
+                      "createdAt": "2026-11-28T10:15:00Z"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/ProductNotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/cart": {
+      "get": {
+        "tags": [
+          "Cart"
+        ],
+        "operationId": "getCart",
+        "x-implemented": true,
+        "summary": "The current cart",
+        "description": "Backs `/cart` and the header badge (`itemCount`, `subtotal`). A new session gets an empty cart, not a 404.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The cart.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Cart"
+                },
+                "example": {
+                  "items": [
+                    {
+                      "product": {
+                        "slug": "blood-oranges-1kg-net",
+                        "name": "Blood Oranges, 1kg Net",
+                        "brand": "Sunny Grove",
+                        "category": "Fruits & Vegetables",
+                        "emoji": "🍊",
+                        "tile": "bg-orange-50",
+                        "price": 12.35,
+                        "oldPrice": null,
+                        "discountPercent": null,
+                        "rating": 4,
+                        "reviewCount": 1,
+                        "unit": "1kg",
+                        "unitPrice": "$12.35 / kg",
+                        "stock": {
+                          "total": 63,
+                          "sold": 40,
+                          "left": 23,
+                          "low": false
+                        }
+                      },
+                      "quantity": 2,
+                      "lineTotal": 24.7
+                    },
+                    {
+                      "product": {
+                        "slug": "farmart-farmhouse-soft-white",
+                        "name": "Farmart Farmhouse Soft White",
+                        "brand": "Farmart",
+                        "category": "Breads & Sweets",
+                        "emoji": "🍞",
+                        "tile": "bg-amber-50",
+                        "price": 12.7,
+                        "oldPrice": null,
+                        "discountPercent": null,
+                        "rating": 5,
+                        "reviewCount": 4,
+                        "unit": "800g",
+                        "unitPrice": "$15.87 / kg",
+                        "stock": {
+                          "total": 35,
+                          "sold": 12,
+                          "left": 23,
+                          "low": false
+                        }
+                      },
+                      "quantity": 1,
+                      "lineTotal": 12.7
+                    }
+                  ],
+                  "itemCount": 3,
+                  "subtotal": 37.4,
+                  "delivery": {
+                    "freeThreshold": 50,
+                    "remainingForFree": 12.6,
+                    "fee": 4.99
+                  },
+                  "total": 42.39
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/cart/suggestions": {
+      "get": {
+        "tags": [
+          "Cart"
+        ],
+        "operationId": "getCartSuggestions",
+        "x-implemented": true,
+        "summary": "Products toward free delivery",
+        "description": "Backs the suggestions on `/cart`. For a cart short of free delivery: up to 4 in-stock products that aren't in it, those that close the gap on their own first (cheapest first), then the closest to it. Empty for an empty cart and once delivery is free.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Suggested products.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductCollection"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/cart/items": {
+      "post": {
+        "tags": [
+          "Cart"
+        ],
+        "operationId": "addCartItem",
+        "x-implemented": true,
+        "summary": "Add to cart",
+        "description": "Backs every \"Add To Cart\" (cards, highlighted card, detail page, `buy-bar`). Adding a product already in the cart increases its quantity, capped at 99.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CartItemInput"
+              },
+              "example": {
+                "slug": "blood-oranges-1kg-net",
+                "quantity": 2
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The updated cart. The confirmation dialog reads its new line from here.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Cart"
+                },
+                "example": {
+                  "items": [
+                    {
+                      "product": {
+                        "slug": "blood-oranges-1kg-net",
+                        "name": "Blood Oranges, 1kg Net",
+                        "brand": "Sunny Grove",
+                        "category": "Fruits & Vegetables",
+                        "emoji": "🍊",
+                        "tile": "bg-orange-50",
+                        "price": 12.35,
+                        "oldPrice": null,
+                        "discountPercent": null,
+                        "rating": 4,
+                        "reviewCount": 1,
+                        "unit": "1kg",
+                        "unitPrice": "$12.35 / kg",
+                        "stock": {
+                          "total": 63,
+                          "sold": 40,
+                          "left": 23,
+                          "low": false
+                        }
+                      },
+                      "quantity": 2,
+                      "lineTotal": 24.7
+                    },
+                    {
+                      "product": {
+                        "slug": "farmart-farmhouse-soft-white",
+                        "name": "Farmart Farmhouse Soft White",
+                        "brand": "Farmart",
+                        "category": "Breads & Sweets",
+                        "emoji": "🍞",
+                        "tile": "bg-amber-50",
+                        "price": 12.7,
+                        "oldPrice": null,
+                        "discountPercent": null,
+                        "rating": 5,
+                        "reviewCount": 4,
+                        "unit": "800g",
+                        "unitPrice": "$15.87 / kg",
+                        "stock": {
+                          "total": 35,
+                          "sold": 12,
+                          "left": 23,
+                          "low": false
+                        }
+                      },
+                      "quantity": 1,
+                      "lineTotal": 12.7
+                    }
+                  ],
+                  "itemCount": 3,
+                  "subtotal": 37.4,
+                  "delivery": {
+                    "freeThreshold": 50,
+                    "remainingForFree": 12.6,
+                    "fee": 4.99
+                  },
+                  "total": 42.39
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/ProductNotFound"
+          },
+          "409": {
+            "description": "Not enough stock left for this quantity.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://farmart.example/problems/out-of-stock",
+                  "code": "out-of-stock",
+                  "title": "Only 10 left",
+                  "status": 409,
+                  "requestId": "req_01JF3K8W2N",
+                  "detail": "Ice Beer's Beer 350ml x 24 Pieces has 10 units left."
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Quantity outside 1–99.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                },
+                "example": {
+                  "type": "https://farmart.example/problems/validation",
+                  "code": "validation",
+                  "title": "Please fix 1 field.",
+                  "status": 422,
+                  "requestId": "req_01JF3K8W2N",
+                  "errors": {
+                    "quantity": "Choose a quantity from 1 to 99."
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/cart/items/{slug}": {
+      "parameters": [
+        {
+          "name": "slug",
+          "in": "path",
+          "required": true,
+          "description": "URL slug derived from the product name (`productSlug`). Names are unique, so slugs are too.",
+          "schema": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+          },
+          "example": "blood-oranges-1kg-net"
+        }
+      ],
+      "patch": {
+        "tags": [
+          "Cart"
+        ],
+        "operationId": "updateCartItem",
+        "x-implemented": true,
+        "summary": "Change a line's quantity",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuantityInput"
+              },
+              "example": {
+                "quantity": 3
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The updated cart.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Cart"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "description": "This product isn't in the cart.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://farmart.example/problems/not-found",
+                  "code": "not-found",
+                  "title": "Not in cart",
+                  "status": 404,
+                  "requestId": "req_01JF3K8W2N"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not enough stock left for this quantity.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://farmart.example/problems/out-of-stock",
+                  "code": "out-of-stock",
+                  "title": "Only 10 left",
+                  "status": 409,
+                  "requestId": "req_01JF3K8W2N",
+                  "detail": "Ice Beer's Beer 350ml x 24 Pieces has 10 units left."
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Quantity outside 1–99. Use DELETE to remove a line.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                },
+                "example": {
+                  "type": "https://farmart.example/problems/validation",
+                  "code": "validation",
+                  "title": "Please fix 1 field.",
+                  "status": 422,
+                  "requestId": "req_01JF3K8W2N",
+                  "errors": {
+                    "quantity": "Choose a quantity from 1 to 99."
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Cart"
+        ],
+        "operationId": "removeCartItem",
+        "x-implemented": true,
+        "summary": "Remove a line",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The updated cart.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Cart"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This product isn't in the cart.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://farmart.example/problems/not-found",
+                  "code": "not-found",
+                  "title": "Not in cart",
+                  "status": 404,
+                  "requestId": "req_01JF3K8W2N"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/wishlist": {
+      "get": {
+        "tags": [
+          "Wishlist"
+        ],
+        "operationId": "getWishlist",
+        "x-implemented": true,
+        "summary": "Saved products",
+        "description": "Backs `/wishlist` and the header ♡ badge. Today the UI has no save button because nothing persists; this endpoint pair is what would bring it back.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Saved products, newest first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductCollection"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/wishlist/{slug}": {
+      "parameters": [
+        {
+          "name": "slug",
+          "in": "path",
+          "required": true,
+          "description": "URL slug derived from the product name (`productSlug`). Names are unique, so slugs are too.",
+          "schema": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+          },
+          "example": "blood-oranges-1kg-net"
+        }
+      ],
+      "put": {
+        "tags": [
+          "Wishlist"
+        ],
+        "operationId": "saveToWishlist",
+        "x-implemented": true,
+        "summary": "Save a product",
+        "description": "Idempotent: saving twice keeps one entry.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The updated wishlist.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductCollection"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/ProductNotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Wishlist"
+        ],
+        "operationId": "removeFromWishlist",
+        "x-implemented": true,
+        "summary": "Remove a saved product",
+        "description": "Idempotent: removing a product that isn't saved still returns 200.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The updated wishlist.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductCollection"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/recently-viewed": {
+      "get": {
+        "tags": [
+          "Recently viewed"
+        ],
+        "operationId": "getRecentlyViewed",
+        "x-implemented": true,
+        "summary": "Recently viewed products",
+        "description": "Backs `/recently-viewed`, newest first, at most 24.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Viewed products.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductCollection"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Recently viewed"
+        ],
+        "operationId": "recordProductView",
+        "x-implemented": true,
+        "summary": "Record a product view",
+        "description": "Sent when a product detail page opens. Viewing a product again moves it to the front.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "slug"
+                ],
+                "properties": {
+                  "slug": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "slug": "british-beef-mince-10-fat"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Recorded."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/ProductNotFound"
+          },
+          "422": {
+            "description": "`slug` is missing or empty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                },
+                "example": {
+                  "type": "https://farmart.example/problems/validation",
+                  "code": "validation",
+                  "title": "Please fix 1 field.",
+                  "status": 422,
+                  "requestId": "req_01JF3K8W2N",
+                  "errors": {
+                    "slug": "Required."
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/account": {
+      "get": {
+        "tags": [
+          "Account"
+        ],
+        "operationId": "getAccount",
+        "x-implemented": true,
+        "summary": "The signed-in shopper",
+        "description": "Backs `/account`. Guests get 401, and the page shows its empty state.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Account"
+                },
+                "example": {
+                  "email": "you@example.com",
+                  "firstOrderOffer": {
+                    "percent": 15,
+                    "code": "WELCOME15",
+                    "redeemed": false
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "default": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/signups": {
+      "post": {
+        "tags": [
+          "Account"
+        ],
+        "operationId": "signUpForOffer",
+        "x-implemented": true,
+        "summary": "Sign up for 15% off the first order",
+        "description": "Backs `SignUpPromo` (\"Get my 15% off\"). It takes only an email. The code is emailed, never returned, and the response is the same whether or not the address was already signed up, so it can't be used to discover accounts.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignupInput"
+              },
+              "example": {
+                "email": "you@example.com"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted. The address and a code are stored; this demo sends no email (a real deployment would email the code here).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignupAccepted"
+                },
+                "example": {
+                  "message": "You're signed up for 15% off your first order. This demo store doesn't send email, so no code will arrive."
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "422": {
+            "description": "Not a valid email address.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                },
+                "example": {
+                  "type": "https://farmart.example/problems/validation",
+                  "code": "validation",
+                  "title": "Please fix 1 field.",
+                  "status": 422,
+                  "requestId": "req_01JF3K8W2N",
+                  "errors": {
+                    "email": "Enter a valid email address."
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "sessionCookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "farmart_session",
+        "description": "HttpOnly session cookie. A guest session is created on first visit, so the cart, wishlist and history work before sign-in."
+      },
+      "adminBearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Staff token for catalog management: the server's `FARMART_ADMIN_TOKEN`. Unset means the admin API is closed (401)."
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "Malformed request: the body isn't valid JSON, is larger than 16 KB or doesn't match the schema's types.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            },
+            "example": {
+              "type": "https://farmart.example/problems/bad-request",
+              "code": "bad-request",
+              "title": "Malformed request",
+              "status": 400,
+              "requestId": "req_01JF3K8W2N",
+              "detail": "Unexpected token } in JSON at position 41."
+            }
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "Missing, invalid or expired credentials.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            },
+            "example": {
+              "type": "https://farmart.example/problems/unauthorized",
+              "code": "unauthorized",
+              "title": "Authentication required",
+              "status": 401,
+              "requestId": "req_01JF3K8W2N"
+            }
+          }
+        },
+        "headers": {
+          "WWW-Authenticate": {
+            "schema": {
+              "type": "string"
+            },
+            "example": "Bearer realm=\"farmart\""
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "Authenticated, but without the staff role needed for catalog management.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            },
+            "example": {
+              "type": "https://farmart.example/problems/forbidden",
+              "code": "forbidden",
+              "title": "Not allowed",
+              "status": 403,
+              "requestId": "req_01JF3K8W2N"
+            }
+          }
+        }
+      },
+      "ProductNotFound": {
+        "description": "No product has this slug.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            },
+            "example": {
+              "type": "https://farmart.example/problems/not-found",
+              "code": "not-found",
+              "title": "Product not found",
+              "status": 404,
+              "requestId": "req_01JF3K8W2N",
+              "detail": "No product has the slug `dragon-fruit`."
+            }
+          }
+        }
+      },
+      "TooManyRequests": {
+        "description": "Rate limit exceeded. Retry after `Retry-After` seconds.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            },
+            "example": {
+              "type": "https://farmart.example/problems/rate-limited",
+              "code": "rate-limited",
+              "title": "Too many requests",
+              "status": 429,
+              "requestId": "req_01JF3K8W2N",
+              "detail": "Try again in 60 seconds."
+            }
+          }
+        },
+        "headers": {
+          "Retry-After": {
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "example": 60
+          }
+        }
+      },
+      "InternalError": {
+        "description": "Unexpected server error. Every response not listed for an operation uses this shape.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            },
+            "example": {
+              "type": "https://farmart.example/problems/internal",
+              "code": "internal",
+              "title": "Something went wrong",
+              "status": 500,
+              "requestId": "req_01JF3K8W2N"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Money": {
+        "type": "number",
+        "minimum": 0,
+        "multipleOf": 0.01,
+        "description": "US dollars.",
+        "examples": [
+          12.35
+        ]
+      },
+      "Stock": {
+        "type": "object",
+        "required": [
+          "total",
+          "sold",
+          "left",
+          "low"
+        ],
+        "properties": {
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "sold": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "left": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "low": {
+            "type": "boolean",
+            "description": "A quarter or less left. The UI turns the bar red and reads \"Only N left\"."
+          }
+        }
+      },
+      "Product": {
+        "type": "object",
+        "description": "A product as a `product-card` shows it.",
+        "required": [
+          "slug",
+          "name",
+          "brand",
+          "category",
+          "emoji",
+          "tile",
+          "price",
+          "rating",
+          "reviewCount"
+        ],
+        "properties": {
+          "slug": {
+            "type": "string",
+            "examples": [
+              "blood-oranges-1kg-net"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "brand": {
+            "type": "string",
+            "examples": [
+              "Asda",
+              "Farmart",
+              "Ice Beer"
+            ]
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "Fruits & Vegetables",
+              "Breads & Sweets",
+              "Frozen Seafoods",
+              "Raw Meats",
+              "Wine & Spirits",
+              "Coffee & Tea",
+              "Milk & Dairy",
+              "Pet Foods"
+            ]
+          },
+          "emoji": {
+            "type": "string",
+            "description": "Stands in for a product photo."
+          },
+          "tile": {
+            "type": "string",
+            "enum": [
+              "bg-orange-50",
+              "bg-red-50",
+              "bg-rose-50",
+              "bg-amber-50",
+              "bg-yellow-50",
+              "bg-lime-50",
+              "bg-green-50",
+              "bg-emerald-50",
+              "bg-sky-50",
+              "bg-indigo-100",
+              "bg-stone-100",
+              "bg-zinc-100"
+            ],
+            "description": "Pastel tile class behind the emoji (DESIGN.md › Product tiles)."
+          },
+          "price": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "oldPrice": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Money"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set only when discounted, always above `price`."
+          },
+          "discountPercent": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 99,
+            "description": "Derived from `oldPrice`; drives the \"Save N%\" pill."
+          },
+          "rating": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 5
+          },
+          "reviewCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "unit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "examples": [
+              "500g",
+              "1L",
+              "24 pieces / box"
+            ]
+          },
+          "unitPrice": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Comparable price when `unit` is a single weight or volume.",
+            "examples": [
+              "$12.35 / kg"
+            ]
+          },
+          "stock": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Stock"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when stock isn't tracked."
+          }
+        },
+        "example": {
+          "slug": "blood-oranges-1kg-net",
+          "name": "Blood Oranges, 1kg Net",
+          "brand": "Sunny Grove",
+          "category": "Fruits & Vegetables",
+          "emoji": "🍊",
+          "tile": "bg-orange-50",
+          "price": 12.35,
+          "oldPrice": null,
+          "discountPercent": null,
+          "rating": 4,
+          "reviewCount": 1,
+          "unit": "1kg",
+          "unitPrice": "$12.35 / kg",
+          "stock": {
+            "total": 63,
+            "sold": 40,
+            "left": 23,
+            "low": false
+          }
+        }
+      },
+      "ProductDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Product"
+          },
+          {
+            "type": "object",
+            "required": [
+              "sku"
+            ],
+            "properties": {
+              "sku": {
+                "type": "string",
+                "examples": [
+                  "FM-BLOOD-1235"
+                ]
+              },
+              "description": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "storage": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "ProductInput": {
+        "type": "object",
+        "description": "The product form. Rules match the form's client-side validation.",
+        "required": [
+          "name",
+          "brand",
+          "category",
+          "price",
+          "emoji",
+          "tile"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 80,
+            "description": "Must be unique and must not slugify to `new`."
+          },
+          "brand": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "Fruits & Vegetables",
+              "Breads & Sweets",
+              "Frozen Seafoods",
+              "Raw Meats",
+              "Wine & Spirits",
+              "Coffee & Tea",
+              "Milk & Dairy",
+              "Pet Foods"
+            ]
+          },
+          "price": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 100000,
+            "multipleOf": 0.01
+          },
+          "oldPrice": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "maximum": 100000,
+            "multipleOf": 0.01,
+            "description": "Must be higher than `price`. Setting it makes the product a deal."
+          },
+          "unit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 40
+          },
+          "stock": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "emoji": {
+            "type": "string",
+            "maxLength": 16,
+            "description": "One emoji."
+          },
+          "tile": {
+            "type": "string",
+            "enum": [
+              "bg-orange-50",
+              "bg-red-50",
+              "bg-rose-50",
+              "bg-amber-50",
+              "bg-yellow-50",
+              "bg-lime-50",
+              "bg-green-50",
+              "bg-emerald-50",
+              "bg-sky-50",
+              "bg-indigo-100",
+              "bg-stone-100",
+              "bg-zinc-100"
+            ]
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 300
+          }
+        }
+      },
+      "Facet": {
+        "type": "object",
+        "required": [
+          "value",
+          "count"
+        ],
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "ProductPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "page",
+          "pageSize",
+          "pages",
+          "facets"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Product"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "pageSize": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "pages": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "facets": {
+            "type": "object",
+            "properties": {
+              "categories": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Facet"
+                }
+              },
+              "brands": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Facet"
+                }
+              },
+              "onSale": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "How many results are discounted."
+              }
+            }
+          }
+        }
+      },
+      "ProductCollection": {
+        "type": "object",
+        "required": [
+          "items",
+          "count"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Product"
+            }
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "Category": {
+        "type": "object",
+        "required": [
+          "name",
+          "icon",
+          "productCount"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "enum": [
+              "Fruits & Vegetables",
+              "Breads & Sweets",
+              "Frozen Seafoods",
+              "Raw Meats",
+              "Wine & Spirits",
+              "Coffee & Tea",
+              "Milk & Dairy",
+              "Pet Foods"
+            ]
+          },
+          "icon": {
+            "type": "string"
+          },
+          "productCount": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "BrandOffer": {
+        "type": "object",
+        "required": [
+          "brand",
+          "title",
+          "emoji",
+          "tile"
+        ],
+        "description": "Links to `category` when set, otherwise to the `productBrand` filter.",
+        "properties": {
+          "brand": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "emoji": {
+            "type": "string"
+          },
+          "tile": {
+            "type": "string"
+          },
+          "category": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "Fruits & Vegetables",
+              "Breads & Sweets",
+              "Frozen Seafoods",
+              "Raw Meats",
+              "Wine & Spirits",
+              "Coffee & Tea",
+              "Milk & Dairy",
+              "Pet Foods",
+              null
+            ]
+          },
+          "productBrand": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Perk": {
+        "type": "object",
+        "required": [
+          "icon",
+          "title",
+          "body"
+        ],
+        "properties": {
+          "icon": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          }
+        }
+      },
+      "StoreInfo": {
+        "type": "object",
+        "required": [
+          "name",
+          "phone",
+          "supportHours",
+          "freeDeliveryThreshold",
+          "sameDayCutoff",
+          "perks",
+          "deals"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "phone": {
+            "type": "string"
+          },
+          "supportHours": {
+            "type": "string"
+          },
+          "freeDeliveryThreshold": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "sameDayCutoff": {
+            "type": "string",
+            "pattern": "^\\d{2}:\\d{2}$",
+            "description": "Local time; orders before it arrive the same day."
+          },
+          "perks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Perk"
+            }
+          },
+          "deals": {
+            "type": "object",
+            "required": [
+              "bestDealPercent",
+              "refreshesAt"
+            ],
+            "properties": {
+              "bestDealPercent": {
+                "type": "integer",
+                "description": "\"Up to N% off\" on the deals card."
+              },
+              "refreshesAt": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When deal prices next change. A real time, not a countdown that resets."
+              }
+            }
+          }
+        }
+      },
+      "Shelf": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "items"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "enum": [
+              "top-saver",
+              "best-sellers",
+              "new-this-week"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "examples": [
+              "Top Saver Today"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Product"
+            }
+          },
+          "categoryLinks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only categories that have products."
+          }
+        }
+      },
+      "HomeFeed": {
+        "type": "object",
+        "required": [
+          "store",
+          "topSaver",
+          "categories",
+          "featuredBrands",
+          "bestSellers",
+          "newThisWeek"
+        ],
+        "properties": {
+          "store": {
+            "$ref": "#/components/schemas/StoreInfo"
+          },
+          "topSaver": {
+            "$ref": "#/components/schemas/Shelf"
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Category"
+            }
+          },
+          "featuredBrands": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BrandOffer"
+            }
+          },
+          "bestSellers": {
+            "$ref": "#/components/schemas/Shelf"
+          },
+          "newThisWeek": {
+            "$ref": "#/components/schemas/Shelf"
+          }
+        }
+      },
+      "Review": {
+        "type": "object",
+        "required": [
+          "author",
+          "rating",
+          "text",
+          "createdAt"
+        ],
+        "properties": {
+          "author": {
+            "type": "string",
+            "description": "First name and initial."
+          },
+          "rating": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          },
+          "text": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ReviewList": {
+        "type": "object",
+        "required": [
+          "average",
+          "count",
+          "items"
+        ],
+        "properties": {
+          "average": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 5
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Review"
+            }
+          }
+        }
+      },
+      "CartLine": {
+        "type": "object",
+        "required": [
+          "product",
+          "quantity",
+          "lineTotal"
+        ],
+        "properties": {
+          "product": {
+            "$ref": "#/components/schemas/Product"
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 99
+          },
+          "lineTotal": {
+            "$ref": "#/components/schemas/Money"
+          }
+        }
+      },
+      "Cart": {
+        "type": "object",
+        "required": [
+          "items",
+          "itemCount",
+          "subtotal",
+          "delivery",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CartLine"
+            }
+          },
+          "itemCount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Header cart badge."
+          },
+          "subtotal": {
+            "$ref": "#/components/schemas/Money",
+            "description": "Header cart total."
+          },
+          "delivery": {
+            "type": "object",
+            "required": [
+              "freeThreshold",
+              "remainingForFree",
+              "fee"
+            ],
+            "properties": {
+              "freeThreshold": {
+                "$ref": "#/components/schemas/Money"
+              },
+              "remainingForFree": {
+                "$ref": "#/components/schemas/Money",
+                "description": "0 once delivery is free."
+              },
+              "fee": {
+                "$ref": "#/components/schemas/Money"
+              }
+            }
+          },
+          "total": {
+            "$ref": "#/components/schemas/Money"
+          }
+        }
+      },
+      "CartItemInput": {
+        "type": "object",
+        "required": [
+          "slug"
+        ],
+        "properties": {
+          "slug": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 99,
+            "default": 1
+          }
+        }
+      },
+      "QuantityInput": {
+        "type": "object",
+        "required": [
+          "quantity"
+        ],
+        "properties": {
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 99
+          }
+        }
+      },
+      "Account": {
+        "type": "object",
+        "required": [
+          "email",
+          "firstOrderOffer"
+        ],
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "firstOrderOffer": {
+            "type": "object",
+            "required": [
+              "percent",
+              "redeemed"
+            ],
+            "properties": {
+              "percent": {
+                "type": "integer"
+              },
+              "code": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "redeemed": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      },
+      "SignupInput": {
+        "type": "object",
+        "required": [
+          "email"
+        ],
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 254
+          }
+        }
+      },
+      "SignupAccepted": {
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "properties": {
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "ProblemCode": {
+        "type": "string",
+        "enum": [
+          "bad-request",
+          "unauthorized",
+          "forbidden",
+          "not-found",
+          "slug-conflict",
+          "out-of-stock",
+          "validation",
+          "rate-limited",
+          "internal"
+        ],
+        "description": "Stable, machine-readable error code. Clients branch on this, never on `title`.\n\n| code | status | when |\n| --- | --- | --- |\n| `bad-request` | 400 | Body isn't valid JSON, or a query parameter has the wrong type or an unknown value. |\n| `unauthorized` | 401 | No admin token / not signed in, or the token is invalid or expired. |\n| `forbidden` | 403 | Signed in, but the token lacks the staff role. |\n| `not-found` | 404 | Unknown product slug, shelf, or a product that isn't in the cart. |\n| `slug-conflict` | 409 | A product name would slugify to an existing slug or to `new`. |\n| `out-of-stock` | 409 | Requested quantity is more than the units left. |\n| `validation` | 422 | Well-formed request that breaks a field rule. `errors` maps field → message. |\n| `rate-limited` | 429 | Client exceeded the rate limit. Wait for `Retry-After` seconds. |\n| `internal` | 500 | Unexpected server error. Quote `requestId` to support. |"
+      },
+      "Problem": {
+        "type": "object",
+        "description": "The one error shape for every non-2xx response: RFC 9457 problem details (`application/problem+json`) plus `code` and `requestId`.",
+        "required": [
+          "type",
+          "code",
+          "title",
+          "status",
+          "requestId"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "format": "uri",
+            "description": "`https://farmart.example/problems/{code}`; a human-readable page about this error."
+          },
+          "code": {
+            "$ref": "#/components/schemas/ProblemCode"
+          },
+          "title": {
+            "type": "string",
+            "description": "Short, human summary. Safe to show in an `alert`."
+          },
+          "status": {
+            "type": "integer",
+            "minimum": 400,
+            "maximum": 599,
+            "description": "Same as the HTTP status."
+          },
+          "detail": {
+            "type": "string",
+            "description": "Explanation for this occurrence."
+          },
+          "instance": {
+            "type": "string",
+            "description": "The request path that failed.",
+            "examples": [
+              "/api/v1/cart/items"
+            ]
+          },
+          "requestId": {
+            "type": "string",
+            "description": "Also sent as the `X-Request-Id` header. Quote it to support."
+          }
+        }
+      },
+      "ValidationProblem": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Problem"
+          },
+          {
+            "type": "object",
+            "required": [
+              "errors"
+            ],
+            "properties": {
+              "errors": {
+                "type": "object",
+                "description": "Field name → message, shown under the field and in the form's error alert. Nested fields use dot paths (`delivery.slot`).",
+                "minProperties": 1,
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

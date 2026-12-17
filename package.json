@@ -2,25 +2,54 @@
   "name": "lab3",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": ">=22.18"
+  },
   "scripts": {
+    "setup": "node scripts/setup.mjs",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint --max-warnings 0",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "test:report": "node scripts/test-report.mjs",
+    "test:e2e": "playwright test",
+    "storybook": "storybook dev -p 6006",
+    "build-storybook": "storybook build",
+    "openapi": "node --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/export-openapi.mjs",
+    "erd": "node --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/export-erd.mjs",
+    "db:seed": "node --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/seed-db.mjs",
+    "db:reset": "node -e \"for (const f of ['farmart.db','farmart.db-wal','farmart.db-shm']) require('fs').rmSync('data/'+f,{force:true})\" && echo 'Deleted data/farmart.db; the next request creates an empty one; run npm run db:seed to load the starter data.'"
   },
   "dependencies": {
+    "@xyflow/react": "^13.0.3",
+    "mermaid": "^12.4.1",
     "next": "16.4.6",
     "react": "19.3.0",
-    "react-dom": "19.3.0"
+    "react-dom": "19.3.0",
+    "swagger-ui-react": "^5.36.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "@storybook/addon-a11y": "^11.0.3",
+    "@storybook/addon-docs": "^11.0.3",
+    "@storybook/nextjs-vite": "^11.0.3",
     "@tailwindcss/turbopack": "4.3.3",
-    "@types/node": "^20",
+    "@tailwindcss/vite": "4.3.3",
+    "@types/node": "^24.19.5",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@types/swagger-ui-react": "^5.18.0",
+    "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
+    "eslint-plugin-storybook": "^11.0.3",
+    "storybook": "^11.0.3",
     "tailwindcss": "4.3.3",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vite": "8.4.2",
+    "vitest": "^5.1.2"
   }
 }

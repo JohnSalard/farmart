@@ -39,3 +39,16 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+*storybook.log
+storybook-static
+
+# SQLite database (created empty on first open; `npm run db:seed` loads seed/)
+/data/*.db
+/data/*.db-*
+
+# test report (npm run test:report)
+/reports
+
+# knowledge graph (graphify)
+graphify-out/

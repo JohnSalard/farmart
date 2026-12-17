@@ -1,0 +1,333 @@
+{
+  "perks": [
+    {
+      "icon": "🚚",
+      "title": "Free delivery",
+      "body": "On orders over $50, same day before 2pm."
+    },
+    {
+      "icon": "🌿",
+      "title": "Fresh guarantee",
+      "body": "Not fresh? We refund or replace, no questions."
+    },
+    {
+      "icon": "↺",
+      "title": "Easy returns",
+      "body": "Return unopened items within 7 days."
+    },
+    {
+      "icon": "🔒",
+      "title": "Secure payment",
+      "body": "Cards, wallets and cash on delivery."
+    }
+  ],
+  "categories": [
+    {
+      "name": "Fruits & Vegetables",
+      "icon": "🍊"
+    },
+    {
+      "name": "Breads & Sweets",
+      "icon": "🥖"
+    },
+    {
+      "name": "Frozen Seafoods",
+      "icon": "🦀"
+    },
+    {
+      "name": "Raw Meats",
+      "icon": "🥩"
+    },
+    {
+      "name": "Wine & Spirits",
+      "icon": "🍷"
+    },
+    {
+      "name": "Coffee & Tea",
+      "icon": "☕"
+    },
+    {
+      "name": "Milk & Dairy",
+      "icon": "🥛"
+    },
+    {
+      "name": "Pet Foods",
+      "icon": "🐾"
+    }
+  ],
+  "brandOffers": [
+    {
+      "brand": "FOODPOUCH",
+      "title": "New Snacks Release",
+      "emoji": "🍿",
+      "bg": "bg-indigo-100",
+      "category": "Breads & Sweets"
+    },
+    {
+      "brand": "TEA JOY",
+      "title": "Happy Tea 100% Organic. From $29.9",
+      "emoji": "🍵",
+      "bg": "bg-amber-50",
+      "category": "Coffee & Tea"
+    },
+    {
+      "brand": "SODA BRAND",
+      "title": "Soda Can Box 24 Pieces - 30% OFF",
+      "emoji": "🥫",
+      "bg": "bg-slate-200",
+      "category": "Wine & Spirits"
+    },
+    {
+      "brand": "FARMART",
+      "title": "Fresh Meat Sausage. BUY 2 GET 1!",
+      "emoji": "🌭",
+      "bg": "bg-emerald-100",
+      "productBrand": "Farmart"
+    }
+  ],
+  "products": [
+    {
+      "brand": "Ice Beer",
+      "name": "Ice Beer's Beer 350ml x 24 Pieces",
+      "emoji": "🍺",
+      "bg": "bg-emerald-50",
+      "price": 39.6,
+      "oldPrice": 47.7,
+      "rating": 4,
+      "reviews": 3,
+      "unit": "24 pieces / box",
+      "sale": "Save 17%",
+      "sold": 30,
+      "stock": 40,
+      "category": "Wine & Spirits"
+    },
+    {
+      "brand": "Meat Brand",
+      "name": "British Beef Mince (10% Fat)",
+      "emoji": "🥩",
+      "bg": "bg-red-50",
+      "price": 26.86,
+      "oldPrice": 32,
+      "rating": 4,
+      "reviews": 2,
+      "unit": "500g",
+      "sold": 15,
+      "stock": 50,
+      "category": "Raw Meats"
+    },
+    {
+      "brand": "Farmart",
+      "name": "Farmart Farmhouse Soft White",
+      "emoji": "🍞",
+      "bg": "bg-amber-50",
+      "price": 12.7,
+      "rating": 5,
+      "reviews": 4,
+      "unit": "800g",
+      "sold": 12,
+      "stock": 35,
+      "category": "Breads & Sweets"
+    },
+    {
+      "brand": "Sunny Grove",
+      "name": "Blood Oranges, 1kg Net",
+      "emoji": "🍊",
+      "bg": "bg-orange-50",
+      "price": 12.35,
+      "rating": 4,
+      "reviews": 1,
+      "unit": "1kg",
+      "sold": 40,
+      "stock": 63,
+      "category": "Fruits & Vegetables"
+    },
+    {
+      "brand": "Asda",
+      "name": "Asda Sweet Clementines",
+      "emoji": "🍊",
+      "bg": "bg-lime-50",
+      "price": 18.2,
+      "rating": 4,
+      "reviews": 3,
+      "unit": "1kg",
+      "category": "Fruits & Vegetables"
+    },
+    {
+      "brand": "Farmart",
+      "name": "British Beef Mince (Typically 20% Fat)",
+      "emoji": "🥓",
+      "bg": "bg-rose-50",
+      "price": 26.86,
+      "rating": 4,
+      "reviews": 2,
+      "unit": "500g",
+      "category": "Raw Meats"
+    },
+    {
+      "brand": "ManFurry",
+      "name": "10 Yellow Mango Kesar",
+      "emoji": "🥭",
+      "bg": "bg-yellow-50",
+      "price": 5.5,
+      "oldPrice": 6.7,
+      "rating": 5,
+      "reviews": 6,
+      "unit": "1 box",
+      "sale": "Save 18%",
+      "category": "Fruits & Vegetables"
+    },
+    {
+      "brand": "Farmart",
+      "name": "Spices Snacks 6 Pieces Salted",
+      "emoji": "🍟",
+      "bg": "bg-red-50",
+      "price": 22.5,
+      "oldPrice": 32,
+      "rating": 4,
+      "reviews": 1,
+      "unit": "200g",
+      "sale": "Save 30%",
+      "category": "Breads & Sweets"
+    },
+    {
+      "brand": "Farmart",
+      "name": "Clotted Cookies",
+      "emoji": "🍪",
+      "bg": "bg-amber-50",
+      "price": 29.8,
+      "rating": 4,
+      "reviews": 2,
+      "unit": "500g",
+      "category": "Breads & Sweets"
+    },
+    {
+      "brand": "Royal Pantry",
+      "name": "Canned Royal With Tofu",
+      "emoji": "🥫",
+      "bg": "bg-stone-100",
+      "price": 22.34,
+      "oldPrice": 32.5,
+      "rating": 4,
+      "reviews": 5,
+      "unit": "1 box",
+      "sale": "Save 31%",
+      "category": "Fruits & Vegetables"
+    },
+    {
+      "brand": "Farmart",
+      "name": "Fresh Sushi Combo Box",
+      "emoji": "🍣",
+      "bg": "bg-orange-50",
+      "price": 15.9,
+      "rating": 5,
+      "reviews": 8,
+      "unit": "12 pieces",
+      "category": "Frozen Seafoods"
+    },
+    {
+      "brand": "Farmart Kitchen",
+      "name": "Grilled Chicken Meal Prep",
+      "emoji": "🍱",
+      "bg": "bg-zinc-100",
+      "price": 9.5,
+      "rating": 4,
+      "reviews": 3,
+      "unit": "1 box",
+      "category": "Raw Meats"
+    },
+    {
+      "brand": "Brew Co.",
+      "name": "Craft Lager Bottle 330ml",
+      "emoji": "🍾",
+      "bg": "bg-amber-50",
+      "price": 3.2,
+      "rating": 4,
+      "reviews": 7,
+      "unit": "330ml",
+      "category": "Wine & Spirits"
+    },
+    {
+      "brand": "Farmart",
+      "name": "Organic Strawberry Jam",
+      "emoji": "🍓",
+      "bg": "bg-rose-50",
+      "price": 6.75,
+      "oldPrice": 8,
+      "rating": 5,
+      "reviews": 2,
+      "unit": "340g",
+      "sale": "Save 16%",
+      "category": "Breads & Sweets"
+    },
+    {
+      "brand": "Meadow Dairy",
+      "name": "Whole Milk Carton 1L",
+      "emoji": "🥛",
+      "bg": "bg-sky-50",
+      "price": 2.4,
+      "rating": 4,
+      "reviews": 9,
+      "unit": "1L",
+      "category": "Milk & Dairy"
+    },
+    {
+      "brand": "Farmart",
+      "name": "Fresh Garden Salad Bowl",
+      "emoji": "🥙",
+      "bg": "bg-green-50",
+      "price": 7.9,
+      "rating": 4,
+      "reviews": 4,
+      "unit": "350g",
+      "category": "Fruits & Vegetables"
+    }
+  ],
+  "shelves": [
+    {
+      "id": "top-saver",
+      "title": "Top Saver Today",
+      "products": [
+        "Ice Beer's Beer 350ml x 24 Pieces",
+        "British Beef Mince (10% Fat)",
+        "Farmart Farmhouse Soft White",
+        "Blood Oranges, 1kg Net"
+      ]
+    },
+    {
+      "id": "best-sellers",
+      "title": "Best Sellers",
+      "products": [
+        "Asda Sweet Clementines",
+        "British Beef Mince (Typically 20% Fat)",
+        "10 Yellow Mango Kesar",
+        "Spices Snacks 6 Pieces Salted",
+        "Clotted Cookies",
+        "Canned Royal With Tofu"
+      ]
+    },
+    {
+      "id": "new-this-week",
+      "title": "New This Week",
+      "products": [
+        "Fresh Sushi Combo Box",
+        "Grilled Chicken Meal Prep",
+        "Craft Lager Bottle 330ml",
+        "Organic Strawberry Jam",
+        "Whole Milk Carton 1L",
+        "Fresh Garden Salad Bowl"
+      ]
+    }
+  ],
+  "sampleReviews": [
+    {
+      "who": "Anna K.",
+      "rating": 5,
+      "text": "Exactly as described and arrived super fresh. Will order again."
+    },
+    {
+      "who": "Tom W.",
+      "rating": 4,
+      "text": "Good quality for the price. Delivery was quick."
+    }
+  ]
+}
