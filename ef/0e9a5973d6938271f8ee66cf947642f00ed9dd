@@ -1,0 +1,21 @@
+package.json
+  s_ac91bf7a40bbea::t_7139ac9d284bb2 2
+package-lock.json
+  s_ac91bf7a40bbea::t_ed7764b27bbc26 2,8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.3",
+  "base_commit_sha": "ef0e9a5973d6938271f8ee66cf947642f00ed9dd",
+  "prompts": {},
+  "sessions": {
+    "s_ac91bf7a40bbea": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5c6a060d-d6ae-4cb2-87d2-f155f1cf2901",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "chatuphol Benjamitr <chatuphol.ben@axonstech.com>"
+    }
+  }
+}
