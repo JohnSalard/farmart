@@ -1,0 +1,19 @@
+tmp/note.txt
+  s_ac91bf7a40bbea::t_cb7f41b6dbdd29 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.3",
+  "base_commit_sha": "61749151b32317110d8afd926a05fc8d7c18591b",
+  "prompts": {},
+  "sessions": {
+    "s_ac91bf7a40bbea": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5c6a060d-d6ae-4cb2-87d2-f155f1cf2901",
+        "model": "unknown"
+      },
+      "human_author": "chatuphol Benjamitr <chatuphol.ben@axonstech.com>"
+    }
+  }
+}
